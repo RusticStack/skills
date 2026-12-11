@@ -4,11 +4,11 @@
 
 <h1 align="center">RusticStack Skills</h1>
 
-<p align="center"><b>Agent skills that leave a repository easier to read.</b><br>
-Short instruction files for Claude Code, Codex, Cursor and other coding agents. Each one removes or fixes something that costs the next reader, human or model.</p>
+<p align="center"><b>Agent skills that leave a repository cleaner, clearer, and faster.</b><br>
+Short instruction files for Claude Code, Codex, Cursor and other coding agents. Each one removes or fixes something that costs the next reader, user, or model.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/skills-5-CC420C?style=flat-square" alt="5 skills">
+  <img src="https://img.shields.io/badge/skills-6-CC420C?style=flat-square" alt="6 skills">
   <img src="https://img.shields.io/badge/Claude_Code-plugin_marketplace-2A2A30?style=flat-square" alt="Claude Code plugin marketplace">
   <img src="https://img.shields.io/badge/works_with-Codex%20%7C%20Cursor-2A2A30?style=flat-square" alt="Works with Codex and Cursor">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2A2A30?style=flat-square" alt="MIT license"></a>
@@ -23,6 +23,7 @@ Short instruction files for Claude Code, Codex, Cursor and other coding agents. 
 | [clarify-code](skills/clarify-code/SKILL.md) | Makes code say what a reader otherwise has to work out, without changing what it does. | `/plugin install clarify-code@rusticstack-skills` |
 | [prune-dead-code](skills/prune-dead-code/SKILL.md) | Prunes code that nothing runs and nothing reaches, with proof for every deletion. | `/plugin install prune-dead-code@rusticstack-skills` |
 | [prune-dependencies](skills/prune-dependencies/SKILL.md) | Prunes dependencies the project does not use, with a clean install and build as proof. | `/plugin install prune-dependencies@rusticstack-skills` |
+| [profile-and-optimize](skills/profile-and-optimize/SKILL.md) | Profiles and traces a codebase to find real bottlenecks, optimizes without losing features or behavior, and proves every gain with before/after measurements. | `/plugin install profile-and-optimize@rusticstack-skills` |
 
 ## Install
 
@@ -166,6 +167,27 @@ The agent checks each declared dependency for a use: an import in code that runs
 - **It changes no versions and no code.** Upgrades are out of scope unless the owner asks, and replacing a package with your own code is reported as an opportunity.
 
 Like `clarify-code`, these two are written from general practice. They were audited against the research behind the other two skills, and have had no research pass of their own and no trial run.
+
+## profile-and-optimize
+
+Run it on a repository, a subsystem, or a target workload:
+
+```
+/profile-and-optimize
+/profile-and-optimize src/renderer
+/profile-and-optimize "startup and 50k row load"
+```
+
+The agent captures a reproducible baseline across every layer that matters — wall-clock latency and frame pacing, CPU traces, memory and GC allocations, UI/scene/render ops, I/O and FFI boundaries, and live OS process telemetry (including settled idle CPU) — before touching production code. It ranks bottlenecks by their measured share of runtime or memory and attacks them in order of leverage: architecture and algorithm, data layout and allocation elimination, boundary collapsing, main-thread offloading and parallelism, UI/scene culling, and only then micro-tuning.
+
+What keeps it safe and honest:
+
+- **Every optimization needs before/after proof.** Measurements run on the exact same inputs and build profile (never comparing debug before to release after), and any change that does not measurably move the numbers is undone.
+- **It removes no features and changes no behavior.** Visual fidelity, UX, tie-breaking, edge cases, and error paths stay intact. Every new fast path gets tests proving equivalence on edge cases, and generated outputs are validated independently.
+- **Stack-agnostic references.** [`references/profilers-by-stack.md`](skills/profile-and-optimize/references/profilers-by-stack.md) covers profiling commands and blind spots across game engines (Unity, Godot, Unreal), native languages (Rust, C/C++, Go), managed and UI runtimes (TypeScript/JS, Browser, Native Shell, Python, .NET), databases, and OS process telemetry. [`references/optimization-playbook.md`](skills/profile-and-optimize/references/optimization-playbook.md) lists high-leverage patterns and common benchmarking traps.
+- **It leaves the workspace clean.** Temporary benchmark scripts, fixtures, and profile dumps are removed before finishing, and every number in the final report comes directly from an observed run.
+
+This skill distills the multi-round profiling, tracing, and optimization loop developed and verified across real production releases.
 
 ## Adding a skill
 

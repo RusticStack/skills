@@ -51,6 +51,15 @@
       "skills": [
         "./skills/prune-dependencies"
       ]
+    },
+    {
+      "name": "profile-and-optimize",
+      "description": "Profile and trace a codebase to find real bottlenecks, optimize without losing features or behavior, and prove every gain with before/after measurements.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/profile-and-optimize"
+      ]
     }
   ]
 }
