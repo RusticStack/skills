@@ -8,7 +8,7 @@
 Short instruction files for Claude Code, Codex, Cursor and other coding agents. Each one removes or fixes something that costs the next reader, user, or model.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/skills-6-CC420C?style=flat-square" alt="6 skills">
+  <img src="https://img.shields.io/badge/skills-16-CC420C?style=flat-square" alt="16 skills">
   <img src="https://img.shields.io/badge/Claude_Code-plugin_marketplace-2A2A30?style=flat-square" alt="Claude Code plugin marketplace">
   <img src="https://img.shields.io/badge/works_with-Codex%20%7C%20Cursor-2A2A30?style=flat-square" alt="Works with Codex and Cursor">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2A2A30?style=flat-square" alt="MIT license"></a>
@@ -24,6 +24,16 @@ Short instruction files for Claude Code, Codex, Cursor and other coding agents. 
 | [prune-dead-code](skills/prune-dead-code/SKILL.md) | Prunes code that nothing runs and nothing reaches, with proof for every deletion. | `/plugin install prune-dead-code@rusticstack-skills` |
 | [prune-dependencies](skills/prune-dependencies/SKILL.md) | Prunes dependencies the project does not use, with a clean install and build as proof. | `/plugin install prune-dependencies@rusticstack-skills` |
 | [profile-and-optimize](skills/profile-and-optimize/SKILL.md) | Profiles and traces a codebase to find real bottlenecks, optimizes without losing features or behavior, and proves every gain with before/after measurements. | `/plugin install profile-and-optimize@rusticstack-skills` |
+| [hydralysis](skills/hydralysis/SKILL.md) | First look at a Windows PE you own, or choosing which Hydralysis tool answers a reverse-engineering question. | `/plugin install hydralysis@rusticstack-skills` |
+| [evidence](skills/evidence/SKILL.md) | Records a proved reverse-engineering claim so it survives sessions and new builds, or looks up what is already known about a binary. | `/plugin install evidence@rusticstack-skills` |
+| [ghidra-project](skills/ghidra-project/SKILL.md) | Decompiles, renames, retypes or traces value flow in saved Ghidra analysis of a PE, without re-importing it. | `/plugin install ghidra-project@rusticstack-skills` |
+| [hooks](skills/hooks/SKILL.md) | Finds a hook site in a PE you own and proves its bytes before anything is installed. | `/plugin install hooks@rusticstack-skills` |
+| [trace](skills/trace/SKILL.md) | Finds out what a program did when it ran, or compares two runs, with bounded answers citing event ids and coverage gaps. | `/plugin install trace@rusticstack-skills` |
+| [re-workflow](skills/re-workflow/SKILL.md) | Evidence-first reverse-engineering method for native binaries: feasibility before code, proof for every cited offset, and a gotchas log. | `/plugin install re-workflow@rusticstack-skills` |
+| [re-tooling](skills/re-tooling/SKILL.md) | Dependency-light offline disassembly and inspection helpers for PE (x64) binaries, every output starting with the build fingerprint. | `/plugin install re-tooling@rusticstack-skills` |
+| [re-hooking](skills/re-hooking/SKILL.md) | Resolves engine function addresses robustly across versions and attaches function hooks safely, so plugin code never faults inside the host. | `/plugin install re-hooking@rusticstack-skills` |
+| [re-runtime-introspection](skills/re-runtime-introspection/SKILL.md) | Captures a target's own reflection/RTTI metadata and live object state to replace guessed offsets with cited facts. | `/plugin install re-runtime-introspection@rusticstack-skills` |
+| [re-verification](skills/re-verification/SKILL.md) | Makes every reverse-engineered feature prove itself with diagnostic logs plus an automated self-check. | `/plugin install re-verification@rusticstack-skills` |
 
 ## Install
 

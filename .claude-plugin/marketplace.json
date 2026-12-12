@@ -60,6 +60,96 @@
       "skills": [
         "./skills/profile-and-optimize"
       ]
+    },
+    {
+      "name": "evidence",
+      "description": "Record a reverse-engineering claim so it survives sessions, a re-analysis and new builds, or look up what is already known about a binary.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/evidence"
+      ]
+    },
+    {
+      "name": "ghidra-project",
+      "description": "Decompile, rename, retype or trace value flow in saved analysis of a PE, without re-importing it.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/ghidra-project"
+      ]
+    },
+    {
+      "name": "hooks",
+      "description": "Find a hook site in a PE you own and prove its bytes before installing anything.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/hooks"
+      ]
+    },
+    {
+      "name": "hydralysis",
+      "description": "First look at a Windows PE you own, or choosing which Hydralysis tool answers a reverse-engineering question.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/hydralysis"
+      ]
+    },
+    {
+      "name": "trace",
+      "description": "Find out what a program did when it ran, or compare two runs, with bounded answers citing event ids and coverage gaps.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/trace"
+      ]
+    },
+    {
+      "name": "re-hooking",
+      "description": "Resolve engine function addresses robustly across versions and attach function hooks safely, in a plugin for software.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/re-hooking"
+      ]
+    },
+    {
+      "name": "re-runtime-introspection",
+      "description": "Capture and use a target's own type/reflection metadata and live object state to replace guessed offsets with cited facts.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/re-runtime-introspection"
+      ]
+    },
+    {
+      "name": "re-tooling",
+      "description": "Dependency-light offline disassembly and inspection helpers for PE (x64) binaries.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/re-tooling"
+      ]
+    },
+    {
+      "name": "re-verification",
+      "description": "Make every reverse-engineered feature prove itself with diagnostic logs plus an automated self-check.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/re-verification"
+      ]
+    },
+    {
+      "name": "re-workflow",
+      "description": "Evidence-first reverse-engineering method for native binaries (games, engines, desktop apps).",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/re-workflow"
+      ]
     }
   ]
 }
