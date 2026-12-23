@@ -23,7 +23,7 @@ Short instruction files for Claude Code, Codex, Cursor and other coding agents. 
 | [clarify-code](skills/clarify-code/SKILL.md) | Makes code say what a reader otherwise has to work out, without changing what it does. | `/plugin install clarify-code@rusticstack-skills` |
 | [prune-dead-code](skills/prune-dead-code/SKILL.md) | Prunes code that nothing runs and nothing reaches, with proof for every deletion. | `/plugin install prune-dead-code@rusticstack-skills` |
 | [prune-dependencies](skills/prune-dependencies/SKILL.md) | Prunes dependencies the project does not use, with a clean install and build as proof. | `/plugin install prune-dependencies@rusticstack-skills` |
-| [profile-and-optimize](skills/profile-and-optimize/SKILL.md) | Profiles and traces a codebase to find real bottlenecks, optimizes without losing features or behavior, and proves every gain with before/after measurements. | `/plugin install profile-and-optimize@rusticstack-skills` |
+| [profile-and-optimize](skills/profile-and-optimize/SKILL.md) | Profiles a program to find what really makes it slow, fixes that without changing behavior, and proves every gain against the old build. | `/plugin install profile-and-optimize@rusticstack-skills` |
 | [hydralysis](skills/hydralysis/SKILL.md) | First look at a Windows PE you own, or choosing which Hydralysis tool answers a reverse-engineering question. | `/plugin install hydralysis@rusticstack-skills` |
 | [evidence](skills/evidence/SKILL.md) | Records a proved reverse-engineering claim so it survives sessions and new builds, or looks up what is already known about a binary. | `/plugin install evidence@rusticstack-skills` |
 | [ghidra-project](skills/ghidra-project/SKILL.md) | Decompiles, renames, retypes or traces value flow in saved Ghidra analysis of a PE, without re-importing it. | `/plugin install ghidra-project@rusticstack-skills` |
@@ -180,24 +180,34 @@ Like `clarify-code`, these two are written from general practice. They were audi
 
 ## profile-and-optimize
 
-Run it on a repository, a subsystem, or a target workload:
+Run it on a repository, a path, or a symptom:
 
 ```
 /profile-and-optimize
 /profile-and-optimize src/renderer
-/profile-and-optimize "startup and 50k row load"
+/profile-and-optimize "startup is slow with 50k rows"
 ```
 
-The agent captures a reproducible baseline across every layer that matters — wall-clock latency and frame pacing, CPU traces, memory and GC allocations, UI/scene/render ops, I/O and FFI boundaries, and live OS process telemetry (including settled idle CPU) — before touching production code. It ranks bottlenecks by their measured share of runtime or memory and attacks them in order of leverage: architecture and algorithm, data layout and allocation elimination, boundary collapsing, main-thread offloading and parallelism, UI/scene culling, and only then micro-tuning.
+The agent builds a benchmark from real use, profiles it, and ranks what it finds by share of the total. For each bottleneck it weighs at least two fixes, tries the one highest up that keeps behavior, and profiles again after every change it keeps. It goes on until what is left sits in code it cannot change, needs your decision, or gave nothing twice in a row.
 
 What keeps it safe and honest:
 
-- **Every optimization needs before/after proof.** Measurements run on the exact same inputs and build profile (never comparing debug before to release after), and any change that does not measurably move the numbers is undone.
-- **It removes no features and changes no behavior.** Visual fidelity, UX, tie-breaking, edge cases, and error paths stay intact. Every new fast path gets tests proving equivalence on edge cases, and generated outputs are validated independently.
-- **Stack-agnostic references.** [`references/profilers-by-stack.md`](skills/profile-and-optimize/references/profilers-by-stack.md) covers profiling commands and blind spots across game engines (Unity, Godot, Unreal), native languages (Rust, C/C++, Go), managed and UI runtimes (TypeScript/JS, Browser, Native Shell, Python, .NET), databases, and OS process telemetry. [`references/optimization-playbook.md`](skills/profile-and-optimize/references/optimization-playbook.md) lists high-leverage patterns and common benchmarking traps.
-- **It leaves the workspace clean.** Temporary benchmark scripts, fixtures, and profile dumps are removed before finishing, and every number in the final report comes directly from an observed run.
+- **The old build stays and runs against the new one.** Runs alternate in random order, because a machine's speed drifts. [`scripts/ab.py`](skills/profile-and-optimize/scripts/ab.py) does this for time, CPU, memory, or any number a program prints, and says "better", "worse", or "no change shown". It also stops when the outputs differ.
+- **It changes no behavior.** Order, ties, rounding, error handling, durability and looks stay the same. Code without tests first gets one that compares old and new results on odd input.
+- **It bans gains that exist only in the benchmark,** such as a branch for the test input or a cache that never goes stale.
+- **What doesn't measurably help is undone,** and the report lists it along with what got worse and what could not be measured.
+- **It leaves your work and your machine alone.** Uncommitted changes stay untouched, and it asks before it installs anything or needs administrator rights.
 
-This skill distills the multi-round profiling, tracing, and optimization loop developed and verified across real production releases.
+The references cover [profilers whose results an agent can read as text](skills/profile-and-optimize/references/profilers-by-stack.md), [games and graphics](skills/profile-and-optimize/references/games-and-graphics.md), [measuring on a busy machine](skills/profile-and-optimize/references/measuring.md), [fixes by cause](skills/profile-and-optimize/references/optimization-playbook.md) and [several bottlenecks at once](skills/profile-and-optimize/references/parallel-lanes.md). [`scripts/hot.py`](skills/profile-and-optimize/scripts/hot.py) turns a profile file into a short list of the hottest functions. Both scripts need Python 3.9 or newer and nothing else.
+
+It has had one small trial: a Python command-line project with planted bottlenecks and traps, run twice with version 1, twice with a draft of version 2 and twice with the final text. All six runs made the larger imports more than ten times faster and passed a hidden check of odd input. The first four also gave up something: an import killed halfway lost every row, where the original kept them. The rule about crashes was added because of that, and the last two runs saved about once a second and kept those rows. Version 2 took about as long and as many tokens as version 1. Other languages, games and larger projects have not been tried, so review the diff before you merge it.
+
+### What it is built on
+
+- Studies of coding agents on optimization tasks. In one, 68% of what experts gained was in functions the agents never edited. In another, 42.5% of the submissions that kept behavior were measurably faster, and repeated timing feedback raised the success rate from 16% to 40%.
+- The documentation and source of the profilers and benchmark tools it names, read in December 2026. The commands for Deno, .NET, databases, Lighthouse, Android, Apple platforms, Unity and Unreal were not run.
+- Simulations of `ab.py`: with two identical programs it claimed a gain in fewer than 2% of comparisons, and at moderate noise it found a 20% gain in more than 90%.
+- Lessons from optimization runs on real projects, such as a file cache that trusted size and timestamp and missed a change.
 
 ## Adding a skill
 

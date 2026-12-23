@@ -1,69 +1,87 @@
 # Optimization playbook
 
-Apply optimizations from the top of the leverage pyramid downward. A higher-level win often makes lower-level tuning unnecessary; micro-tuning before fixing architecture wastes effort and complicates the code.
+Fixes by cause. Find your measured bottleneck in the first table, then read that section. Nothing here is a reason to change code that isn't hot.
 
-## Leverage hierarchy
+| The profile shows | Read |
+| --- | --- |
+| The same function called very often, or results nobody uses | 1 |
+| Time grows faster than the input | 2 |
+| Allocation, copying or garbage collection near the top | 3 |
+| Little CPU use, much waiting; many small reads, queries or processes | 4 |
+| One core busy, the rest idle; the window freezes | 5 |
+| Layout, rendering, draw calls, many nodes | 6 |
+| One tight loop with nothing left to remove | 7 |
 
-1. **Delete work** (skip off-screen, unchanged, or idle work completely) -> **5x to infinity**
-2. **Fix algorithm and data structure** (O(N^2) -> O(N log N) or O(N), spatial partitioning, radix/hash lookup) -> **10x to 500x**
-3. **Fix data layout and eliminate allocations** (flat arenas, SoA, zero-copy slices, object/buffer pooling, delta patches) -> **3x to 30x + kills GC hitches**
-4. **Collapse boundaries and I/O** (in-process OS APIs over subprocesses, native data ownership with windowed queries, buffered streaming to disk, batched DB/IPC calls) -> **5x to 100x**
-5. **Unblock main thread and parallelize across cores** (background I/O, job systems, scoped worker threads, fused parallel pipelines) -> **2x to 12x wall-clock + 0 ms UI/frame stalls**
-6. **Slim UI, scene graphs, and render passes** (virtualization/culling, on-demand popups, warm view caching, instancing/batching, memoized assets) -> **2x to 20x frame/mount speedup**
-7. **Micro-optimize inner loops** (branch elimination, SIMD/auto-vectorization, avoiding UTF-8/UTF-16 conversions, pre-sized capacities) -> **1.2x to 4x**
+Work from the top: a fix in section 1 often makes the lower ones unnecessary.
 
-## 1. Delete unnecessary work on the hot path
+## 1. Do less
 
-- **Dirty flags and generation counters:** recompute derived state (stats, bounding boxes, layouts, parsed headers, pathfinding grids) only when the input version actually changed.
-- **Debounce non-critical derivations:** status counters, outlines, autosave, and secondary previews do not need to re-scan megabytes on every keystroke or physics tick.
-- **Incremental narrowing:** when a filter query extends the previous prefix (`"e" -> "eu" -> "eur"`), scan only the previously matched indices instead of all N items.
-- **Kill idle wakeups:** remove polling `setInterval` / `Update()` loops when nothing is active; switch to event-driven notifications or suspend timers when empty/hidden so idle CPU hits `0%`.
-- **Gate hidden UI and systems:** do not mount closed modals, off-screen panels, or inactive systems until opened.
+- **Recompute only what changed.** Give inputs a version number and compare it, or update just the part that was touched. One purchase, keystroke or message rarely changes everything.
+- **Don't produce what nobody reads:** names that are never printed, columns that are never shown, rows off screen, logs that are switched off.
+- **Lift work out of the loop:** compile the pattern, open the file, look up the setting once.
+- **Stop early** when the answer is known.
+- **Wait for events instead of polling.** Stop timers when nothing is active or visible.
+- **Cache last,** and only with a complete key, a way to go stale, and a limit. Content decides whether something is unchanged: a write through a memory map can leave size and timestamp as they were. Where that is too slow, say what could go wrong and let the owner decide. Never cache a failure as an empty answer.
 
-## 2. Fix algorithmic complexity and scanning
+## 2. Better algorithm
 
-- **Spatial partitioning for games and geometry:** replace O(N^2) entity/collision/AI neighbor loops with uniform spatial hashes, grids, quadtrees/octrees, or BVHs.
-- **Linear-time sorting on numeric keys:** for >= 256 numeric items, stable LSD radix sort (8-bit or 11-bit buckets fitting in L1 cache) on IEEE-754 order-preserving `u64` keys beats O(N log N) comparison sorts by 3x-10x. Track `diff |= key ^ first_key` during partitioning to skip any radix digit pass where all keys match.
-- **Single-pass byte scans over regexes and split-join chains:** avoid `split("\n")` + `map` + `regex` pipelines on large text; scan raw bytes once and track indices/slices.
-- **Zero-allocation case-insensitive ASCII search:** for ASCII letters, `(b | 0x20) == target_lower` lets compilers auto-vectorize byte scans without allocating lowercase copies.
+- Replace a search inside a loop with a map or a set, or sort once and walk both lists together.
+- Look for hidden quadratic work: adding to a string or the front of an array, `contains` on a list, removing from the middle, a growing regular expression, counting all children for every node.
+- Neighbors in space: a grid or a tree instead of all pairs.
+- Only the largest few: a heap or a partial selection instead of a full sort. Mind how ties are ordered.
+- Radix or counting sort can win for many numeric keys. Prove order on ties, negative zero and NaN.
+- Read a large text once and keep offsets, instead of splitting it into many strings.
 
-## 3. Fix data layout and eliminate allocations (and GC hitches)
+## 3. Less memory traffic
 
-- **Flat contiguous arenas and SoA (Structure of Arrays):** store bulk records (rows, entities, particles, AST nodes) in flat `Vec`/native arrays plus compact `(offset, len)` spans instead of millions of heap-allocated objects and strings. Improves L1/L2 cache locality and slashes pointer-chasing and GC scan times.
-- **Zero-copy borrowing:** slice directly into the raw input buffer whenever no unescaping or transformation is required; allocate into a small side buffer only for the rare escaped items.
-- **Zero-haystack streaming search:** instead of building a multi-MB lowercase duplicate buffer for search, scan raw row/record slices directly when safe (falling back cell-by-cell only for escaped/edited rows or delimiter/quote needles).
-- **Object, array, and scratch-buffer pooling:** in game loops (`Update` / `FixedUpdate` / render passes) and streaming encoders, reuse pre-allocated scratch buffers, lists, and pools so steady-state per-frame `GC.Alloc` is `0 B`.
-- **Delta/patch storage instead of full snapshots:** for undo stacks, history, networking, and diffs, store compact `{ pos, removed, inserted }` or field-level deltas instead of cloning the full document or world state (100x-1000x lower RAM).
-- **Bounded caches:** every memoization cache (icons, parsed shaders, thumbnails, path lookups) must have an explicit upper bound or eviction policy so long sessions cannot leak memory.
+- Add up while reading instead of building a list and then adding it up.
+- Reuse a buffer across iterations. Reserve the size when it is known.
+- Borrow a slice instead of copying. Copy only the few items that need unescaping or changing.
+- Keep what the loop reads side by side: arrays of numbers instead of objects full of pointers.
+- For undo and history, store the difference instead of a copy.
+- In per-frame code, aim for no allocation at all.
 
-## 4. Collapse OS, FFI, IPC, and I/O boundaries
+## 4. Fewer trips
 
-- **Own big data on the fast side of the boundary:** when a scripting/UI layer (JS, Lua, Python, C#) talks to native code (Rust, C++, Burst), keep the large dataset in a native handle/arena and cross the boundary only for the visible window (e.g. 50-100 rows or 2-4 visible pages), never the full 100k-item array.
-- **Eliminate subprocess storms:** replace loops that spawn `reg.exe`, `git`, `powershell`, `ffmpeg`, or CLI tools with direct in-process OS/library APIs (`winreg`, `libgit2`, native bindings). A single subprocess spawn on Windows costs 30-60 ms.
-- **Stream directly to disk with large buffers:** write large files and exports directly from native memory through a 64-256 KiB buffered writer on a background thread. Avoid serializing multi-MB output into scripting-runtime strings or byte arrays (which doubles peak RAM and hits IPC/runtime buffer ceilings).
-- **Batch I/O and queries:** replace N+1 file reads, `stat` calls, or DB queries with batched calls, single recursive native directory walks, or single SQL joins/bulk inserts inside one transaction.
-- **Skip redundant compression:** when archiving mixed payloads (ZIP, asset bundles, network packets), compute CRC and store already-compressed formats (`.png`, `.jpg`, `.webp`, `.ogg`, `.mp4`) uncompressed (`STORE`) instead of burning CPU trying to re-deflate them.
+- **One transaction for many writes.** A durable write per row is a very common reason for a "slow database". But a single commit at the end loses everything when the program is killed halfway, where the old one kept the rows so far. Commit every second or so: that keeps nearly all of the gain and loses at most a second of work. Also commit when an error or a cancellation ends the loop. Check it by killing the program halfway.
+- One query for many rows instead of one per row. Add the index the plan asks for, and check what it costs on writes.
+- Call the library instead of starting a program per item. Starting a process takes tens of milliseconds on Windows.
+- Cross language or process borders with whole blocks, not single items.
+- Buffer small reads and writes. Write large output straight to its file.
+- **Match the number of parallel requests to the device.** A solid-state drive or a remote service serves many at once, a hard disk doesn't. Measure on each kind.
+- Don't compress data again that is already compressed.
+- Return large results in pages, with the total and a way to ask for the rest. Never cut them silently.
 
-## 5. Unblock the main / render thread and parallelize
+## 5. More cores
 
-- **Offload all blocking I/O and heavy compute:** file loading, vault/asset scanning, parsing, image decoding, compression, and export generation belong on background threads or job workers (`blocking`, `std::thread::scope`, Unity Jobs + Burst, Worker Threads, goroutines), never on the UI or render thread.
-- **Copy-on-write sharing (`Arc` / immutable snapshots):** wrap large read-mostly arenas behind reference-counted copy-on-write handles so background save/export/pathfinding workers snapshot the dataset in nanoseconds (`0 B` copied) without blocking foreground edits.
-- **Fused parallel pipelines:** when generating and compressing many independent units (PDF pages, chunks, tiles, mesh LODs, texture mips), assign ranges to worker threads where each worker formats into one small thread-local scratch buffer and compresses/encodes immediately before clearing the scratch buffer. This cuts both CPU time and peak RAM together.
-- **Safe parallel chunking with fallback:** when parallelizing stateful parsers (CSV with quotes, logs, text), split on safe delimiters, track whether any non-final chunk ended in an open state (e.g. inside a multiline quote), and fall back cleanly to sequential parsing only for that rare case.
+- First remove waste. Eight cores doing useless work are still wasteful, and they use more power.
+- Move file reading, decoding and long calculations off the thread that draws. Some platforms have no other thread; there, split the work into short steps.
+- Give each worker its own totals and join them at the end. Shared counters and locks eat the gain.
+- Keep the order of results and of errors the same as before. Test with one worker, with many, and with more items than workers.
+- Split text only where a record really ends. A quote or a comment can run across the split.
+- Measure total CPU time too, and test on a machine with few cores if users have them.
 
-## 6. Slim UI trees, scene graphs, and render passes
+## 6. Interfaces and rendering
 
-- **Virtualize and cull everything unbounded:** lists, tables, timelines, document pages, world chunks, and particle fields must instantiate only what is visible (plus a tiny overscan buffer). Pass lightweight integer stubs (`{ key, index }`) to virtualizers and pull payload data lazily only for mounted items.
-- **Replace per-item hidden overlays with on-demand popups:** never mount a hidden context menu, tooltip tree, or modal per file row, tab, or HUD element. Dispatch a single native/shared popup on right-click or hover (`0` idle nodes per item).
-- **Keep heavy views warm instead of teardown/remount:** when toggling between frequently switched modes (editor vs source, main view vs overlay/inventory), hide via visibility/layout instead of destroying and rebuilding the entire component or scene tree.
-- **Batch draw calls and memoize generated visual assets:** atlas sprites/icons, memoize SVG/data-URI strings and procedural textures, reuse `MaterialPropertyBlock` / shared materials instead of cloning materials per instance (which breaks SRP Batcher / GPU instancing).
-- **Coalesce startup and state commits:** overlap startup I/O with window/engine creation, commit initial UI state in a single atomic batch, and defer non-critical menus or secondary indexing until after the first interactive frame paints.
+- Build only the rows, pages or cells on screen, plus a few.
+- One shared menu, tooltip or dialog, created when it opens, not one hidden copy per row.
+- Read all layout values first, then write. Alternating between them forces a new layout each time.
+- Keep heavy views alive when users switch back and forth, and watch the memory.
+- Redraw the parts that changed.
+- Fewer materials and textures, atlases, and instances of the same mesh reduce draw calls. What breaks batching depends on the engine: see `games-and-graphics.md`.
+- Show something useful first and load the rest afterwards. Don't let it move under the user's finger.
 
-## Traps that invalidate benchmarks or cause regressions
+## 7. Tight loops
 
-- **Comparing mismatched profiles:** benchmarking debug Rust/C#/C++ before and release after, or un-warmed cold run before and hot-cache run after.
-- **Micro-benchmark myopia:** shaving 5 ms off a helper while ignoring a 400 ms synchronous disk read or 300 ms UI remount in the same user action.
-- **Dead-code elimination:** timing a loop whose output is unused so the compiler eliminates it and reports `0.001 ms`.
-- **Silent semantic drift:** breaking sort stability on ties, mishandling `-0.0` / `NaN` / empty cells, corrupting non-ASCII UTF-8 bytes during ASCII fast paths, or producing invalid binary outputs (always run an independent validator).
-- **Hidden memory or latency trades:** "speeding up" by caching unboundedly until RAM explodes, or deferring work into a catastrophic GC pause 30 seconds later.
-- **Single-platform bias:** an optimization that uses platform-specific syscalls or assumes fast `fork` may regress on Windows, or vice versa. Verify every target platform you ship.
+- Look at what the compiler could not do: bounds checks, calls through pointers, conversions between text encodings, slow division.
+- Prefer code that the compiler can vectorize by itself to hand-written vector code. If you write it by hand, keep a plain version, test one against the other, and check at run time what the CPU supports.
+- Compiler settings are in `measuring.md`.
+
+## What goes wrong
+
+- **Different results in rare cases:** order of ties, rounding, `-0.0`, NaN, empty input, non-ASCII text, very large input, errors halfway.
+- **The gain moved somewhere else:** faster now, but with a long pause later, more memory, a slower first run or slower writes.
+- **Faster at one size only.** Setup costs can make small inputs slower. Check all three sizes.
+- **The new code never ran,** because of an old build, a flag that was off or a cache. An unchanged program file is a sign.
+- **A lock or safety copy ate the gain.** Measure the finished change, not the prototype.
+- **Fast here, slow there.** File systems, process start and memory differ between systems. Test each one you ship for, or say that you didn't.
