@@ -54,7 +54,7 @@
     },
     {
       "name": "profile-and-optimize",
-      "description": "Profile and trace a codebase to find real bottlenecks, optimize without losing features or behavior, and prove every gain with before/after measurements.",
+      "description": "Profile a program to find what really makes it slow, fix that without changing behavior, and prove every gain against the old build.",
       "source": "./",
       "strict": false,
       "skills": [

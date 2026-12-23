@@ -1,58 +1,131 @@
-# Profiling and tracing tools by stack
+# Profilers by stack
 
-Use the repository's own benchmark and profiler scripts first; these are the underlying commands when none exist. Check flags against `--help` since tool versions differ.
+For each stack: how to record, and how to read the result as text. Use the project's own benchmark and profiling scripts first. Check flags with `--help`, because versions differ.
 
-## Universal measurement rules
+Contents: before you trust a profile, Rust, C and C++, Go, JavaScript, web pages, Python, JVM, .NET, Apple, Android, databases, whole system, builds and CI.
 
-1. **Match build profiles.** Never compare a debug baseline to a release result. In Rust, C++, C#, and Go, always capture release/optimized numbers (`--release`, `-O2`/`-O3`, `Release` / `IL2CPP`), because debug builds invert which functions look hot.
-2. **Measure percentiles and spikes, not only averages.** For games and interactive apps, 99th-percentile frame time (`p99` / `1% low`) and GC/shader hitch spikes matter far more than mean FPS.
-3. **Measure idle cost.** Let an interactive app settle for 2-3 seconds after load and sample CPU time over the next 3 seconds. Any non-zero idle CPU means a runaway timer, animation loop, file watcher, or polling thread.
-4. **Separate CPU-bound from GPU-bound, memory-bound, and I/O-bound.** Optimizing CPU logic while GPU-bound (or optimizing parsing while disk-bound) produces zero wall-clock change.
-5. **Warm up JITs and disk caches deliberately.** Record cold run #1 separately from warm steady-state runs (median of 5+ iterations).
-6. **Verify output size and validity alongside speed.** Faster code that writes corrupt archives, skips frames, or drops data is a bug.
+`hot.py` below is `scripts/hot.py` in this skill's folder. It reads `.cpuprofile`, Chrome traces, Firefox Profiler JSON, speedscope and collapsed stacks.
 
-## OS process telemetry (stack-agnostic)
+## Before you trust a profile
 
-Measures real end-to-end startup, memory footprint, boot CPU, and idle CPU on the actual built executable.
+- **Samples:** under about 300, only the top one or two entries mean anything. Record longer or repeat the work.
+- **End the program normally.** A killed process writes no profile. Stop a server through its own shutdown.
+- **Release build with debug symbols.** Addresses instead of names mean that the symbols are missing.
+- **Matching tools.** Another version of a tool may come first on the PATH, such as an old `jfr` beside a new `java`.
+- **Clean up.** Profilers leave files in the working directory. `go test -cpuprofile` also leaves the test program.
 
-| OS | What to measure | Command / tool |
-| --- | --- | --- |
-| Windows | Window-ready time, Working Set, Private Bytes, Boot CPU, 3s Idle CPU | PowerShell `Start-Process` + `Stopwatch` polling `MainWindowHandle`, reading `WorkingSet64`, `PrivateMemorySize64`, and delta `TotalProcessorTime` after settle |
-| Windows | Kernel + user-mode CPU/allocation/disk ETW trace | `wpr -start GeneralProfile` / `wpr -stop trace.etl` (inspect with Windows Performance Analyzer) |
-| macOS | Peak RSS, user/sys CPU, page faults | `/usr/bin/time -l <cmd>` |
-| macOS | CPU & allocation sampling | `xctrace record --template 'Time Profiler' --launch -- <cmd>` or `sample <pid> 5` |
-| Linux | Peak RSS, user/sys CPU, context switches | `/usr/bin/time -v <cmd>` |
-| Linux | Hardware CPU flamegraph & cache misses | `perf record -g --call-graph dwarf <cmd>` / `perf stat -d <cmd>` |
+## Rust
 
-## Games and real-time engines
+```toml
+[profile.profiling]        # cargo build --profile profiling
+inherits = "release"
+debug = true
+```
 
-| Engine / stack | CPU & frame trace | Memory & GC | GPU / render | Common traps |
-| --- | --- | --- | --- | --- |
-| **Unity (C# / IL2CPP / Burst)** | Unity Profiler (`ProfilerMarker`, Deep Profile only to locate, never for timings), `ProfilerRecorder` for automated frame-time & GC capture, Project Auditor | Unity Memory Profiler (`TakeSnapshot`), `GC.Alloc` per frame (target `0 B/frame` in hot loops), Managed Heap & Native textures/meshes | Frame Debugger, RenderDoc, GPU Profiler (`UnityStats`, draw calls, SetPass calls, batching breaks) | Profiling inside the Unity Editor instead of a Development/Release standalone player (Editor overhead and Mono vs IL2CPP skew timings heavily); leaving Deep Profile on while reading millisecond totals |
-| **Godot (GDScript / C# / GDExtension)** | Built-in Profiler + Visual Profiler, `Time.get_ticks_usec()` around hot paths, `Performance.get_monitor(...)` | Monitors (`MEMORY_STATIC`, `OBJECT_COUNT`, `OBJECT_ORPHAN_NODE_COUNT`) | Frame Profiler, RenderingServer draw calls / primitives / shader changes, RenderDoc | Profiling unexported debug builds; ignoring orphan nodes or per-frame `StringName`/array allocations in `_process` |
-| **Unreal Engine (C++ / Blueprints)** | Unreal Insights (`-trace=cpu,frame,bookmark,memory,loadtime`), `stat game`, `stat unit` | `stat memory`, LLM (`-llm`), Unreal Insights Memory trace | `stat gpu`, `ProfileGPU`, RenderDoc | Measuring with Blueprints or Editor viewports active; confusing Game thread, Render thread, RHI thread, and GPU bottlenecks |
+- Linux: `perf record -F 999 --call-graph dwarf -- CMD`, then `perf report --stdio --no-children --percent-limit 1`. Since Rust 1.90 the stacks are wrong without `-Clink-arg=-Wl,--no-rosegment`.
+- Linux, macOS, Windows: `samply record --save-only --unstable-presymbolicate -o p.json.gz -- CMD`, then `hot.py p.json.gz`. Without the second flag there are no names. On Windows it needs `xperf` and administrator rights.
+- Allocations: `dhat` in a test, `heaptrack` on Linux.
+- Microbenchmarks: `criterion` or `divan` with `std::hint::black_box`. For exact instruction counts, `gungraun` (formerly `iai-callgrind`), not on Windows.
 
-## Systems and native languages
+## C and C++
 
-| Ecosystem | CPU & micro-benchmarks | Memory & allocations | Common traps |
-| --- | --- | --- | --- |
-| **Rust** | `cargo test --release <bench> -- --ignored --nocapture`, `criterion` / `divan`, `cargo flamegraph` (`samply` / `perf` / `dtrace`) | `dhat` (`dhat-rs`), `heaptrack` (Linux), `Instruments Allocations` (macOS), `std::alloc` counting wrapper | Timing `cargo test` without `--release`; forgetting `std::hint::black_box` so LLVM deletes the loop; missing LTO/codegen-unit differences vs shipping binary |
-| **C / C++** | Google Benchmark, Tracy, `perf` / `samply` / VTune / Superluminal | `heaptrack`, Valgrind `massif`, ASan/LSan, custom allocator counters | Measuring `-O0` builds; missing `-g` symbols (`-fno-omit-frame-pointer`) causing broken call stacks |
-| **Go** | `go test -bench=. -benchmem -cpuprofile=cpu.prof -memprofile=mem.prof ./...` then `go tool pprof -top` / `-http` | `pprof -alloc_space`, `pprof -inuse_space`, `go build -gcflags='-m'` (escape analysis) | Ignoring `B/op` and `allocs/op`; running benchmarks shorter than `-benchtime=2s` on noisy laptops |
+- `perf` and `samply` as for Rust. Build with `-O2 -g -fno-omit-frame-pointer`.
+- macOS: `sample PID 10 -file out.txt` prints a call tree.
+- Memory: `heaptrack CMD`, then `heaptrack --analyze FILE`.
+- A project that already uses Tracy: `tracy-csvexport -e trace.tracy` lists self times.
 
-## Managed, scripting, and UI runtimes
+## Go
 
-| Ecosystem | CPU & trace | Memory & GC | UI / render trace | Common traps |
-| --- | --- | --- | --- | --- |
-| **TypeScript / JS (Node, Bun, Deno)** | `node --cpu-prof`, `node --prof`, `0x` / `clinic`, `performance.now()` | `node --heap-prof`, `--expose-gc` + `process.memoryUsage()` (`heapUsed`, `external`, `rss`) | — | Measuring un-warmed V8/QuickJS/JSC tiers; measuring async I/O latency as CPU cost; ignoring serialized JSON/IPC bridge payloads |
-| **Browser / Web (React, Vue, Solid, Canvas/WebGL)** | Chrome DevTools Performance trace (CPU + Long Tasks), `performance.mark` / `measure` | DevTools Memory Heap Snapshot (3-snapshot leak diff), Allocation Timeline | Layout/Paint flashing, DOM node count, React Profiler, `requestAnimationFrame` delta histogram | Profiling with DevTools React/Vue dev-mode assertions enabled instead of production bundle; missing forced synchronous layouts (reading `offsetHeight` after DOM writes) |
-| **Native Shell (NSH)** | `nsh test <file> --trace` (ops, mount items, live node count, `list js` time, first-frame eval), Rust `--release` benchmarks for `nshm` crates | Live OS `WorkingSet64` / `PrivateMemorySize64`, JS bundle + bytecode size from `nsh build` / `nsh package` | Commit ops, mount items, live nodes per interaction from `--trace` | Treating headless debug `nshm` timings as shipping `--release` timings; measuring without verifying real packaged `.exe`/app launch |
-| **Python** | `py-spy top` / `record` (sampling, low overhead), `cProfile` + `pstats`, `scalene` (CPU + GPU + memory + native) | `tracemalloc`, `memray` (exact native + Python flamegraphs) | — | Using `cProfile` on tight Python loops where tracing overhead distorts relative cost; missing C-extension / NumPy GIL or copy overhead |
-| **C# / .NET (non-Unity)** | `BenchmarkDotNet` (`[MemoryDiagnoser]`), `dotnet-trace`, PerfView | `dotnet-gcdump`, `dotnet-counters`, `GC.GetAllocatedBytesForCurrentThread()` | — | Running `Debug` configuration or attached debugger; measuring first JITted call instead of steady-state iterations |
+```sh
+go test -run='^$' -bench=. -benchmem -count=10 -cpuprofile=cpu.pprof -memprofile=mem.pprof ./pkg
+go tool pprof -top -nodecount=25 cpu.pprof
+go tool pprof -sample_index=alloc_space -top mem.pprof
+```
 
-## Databases and I/O
+- Waiting and scheduling: `go test -trace=t.out`, `go tool trace -pprof=sync t.out > s.pprof` (also `sched`, `syscall`, `net`), then `pprof -top`.
+- Rare slow requests: `runtime/trace.FlightRecorder`. Leaks: `/debug/pprof/goroutineleak` since Go 1.27.
+- Write benchmarks with `for b.Loop()`. Compare with `benchstat old.txt new.txt`; `~` means no difference shown.
+- `default.pgo` in the main package turns on profile-guided optimization. Use a profile from real use.
 
-| Layer | Diagnostic command / tool | What to look for |
-| --- | --- | --- |
-| **SQL (Postgres, SQLite, MySQL)** | `EXPLAIN (ANALYZE, BUFFERS)` / `EXPLAIN QUERY PLAN`, slow query log | Sequential scans on large tables, missing composite/covering indexes, N+1 query loops, unbatched per-row commits |
-| **Filesystem / Network** | `strace -c` / `dtruss` / Process Monitor (Windows `ProcMon`), HTTP timing breakdown (DNS/TLS/TTFB/transfer) | Per-file synchronous `stat`/`open` storms, unbuffered tiny writes, spawning external shell commands in loops, uncompressed payloads |
+## JavaScript: Node, Bun, Deno
+
+- Node: `node --cpu-prof --cpu-prof-dir=prof app.js`, then `hot.py prof/*.cpuprofile`. Memory: `--heap-prof`. Prefer this to `--prof`, which collected a tenth of the samples in a test on Windows.
+- Bun: `bun --cpu-prof-md --cpu-prof-dir=prof app.ts` writes Markdown; `--heap-prof-md` for memory. Inlined functions are charged to their caller.
+- Deno: `deno run --cpu-prof --cpu-prof-md app.ts`. Line numbers belong to the transpiled code.
+
+## Web pages
+
+Measure the production build.
+
+- With Playwright or Puppeteer in the project, record a CPU profile of a real interaction:
+
+  ```js
+  const cdp = await page.context().newCDPSession(page); // Puppeteer: page.createCDPSession()
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.start');
+  await page.click('#open');
+  const { profile } = await cdp.send('Profiler.stop');
+  fs.writeFileSync('open.cpuprofile', JSON.stringify(profile)); // then hot.py open.cpuprofile
+  ```
+
+- Loading: `lighthouse URL --only-categories=performance --output=json --output-path=lh.json --chrome-flags="--headless" --quiet`. Run it five or more times, one after another, and use the median.
+- Chrome DevTools without a window: the `chrome-devtools` command from `chrome-devtools-mcp` records traces, explains insights and compares heap snapshots. It can send the page's address to Google; pass `--no-performance-crux --no-usage-statistics` for private pages. Its own Lighthouse audit leaves performance out.
+- Targets for 75% of visits: largest paint 2.5 s, interaction to next paint 200 ms, layout shift 0.1. A page load alone cannot measure interaction delay. Script the interaction, and observe `long-animation-frame` entries for the scripts to blame.
+- Bundle: `esbuild --analyze` or `--metafile`, `next analyze --output`, `rollup-plugin-visualizer` with the `list` template.
+- Development builds of frameworks and headless browsers without a GPU give wrong timings.
+
+## Python
+
+- 3.15 or newer: `python -m profiling.sampling run -a --mode cpu --limit 30 app.py` prints a table. Without `-a` it sees only the main thread. The default mode counts waiting. For callers: `--collapsed -o out.txt`, then `hot.py out.txt`.
+- Older: `py-spy record -f raw -o out.txt -- python app.py`, then `hot.py out.txt`. Add `--native` for C extensions, `--subprocesses` for workers.
+- `cProfile` slows down code with many small calls and so distorts their share. Use it for call counts, not for times.
+- Memory: `tracemalloc` everywhere; `memray run -o m.bin app.py` and `memray summary m.bin` on Linux and macOS.
+
+## JVM
+
+- `java -XX:StartFlightRecording=filename=r.jfr,settings=profile -jar app.jar`, then `jfr view hot-methods r.jfr`. Also `allocation-by-site`, `gc-pauses`, `contention-by-site`, `file-reads-by-path`. A running process: `jcmd PID JFR.view hot-methods`.
+- Linux and macOS: `asprof -d 30 -o collapsed -f out.txt PID`, then `hot.py out.txt`.
+- Microbenchmarks: JMH with `-f 3 -prof gc -rf json`.
+
+## .NET
+
+- `dotnet-trace collect -- ./bin/Release/netX/App`, then `dotnet-trace report FILE.nettrace topN -n 25` (`--inclusive` for totals). The default counts waiting threads too.
+- Counters: `dotnet-counters collect --format json -- CMD`.
+- Microbenchmarks: BenchmarkDotNet with `-c Release -- --filter '*Name*' --memory --exporters json`.
+
+## Apple platforms
+
+- `xcrun xctrace record --template 'Time Profiler' --time-limit 10s --output r.trace --launch -- ./app`
+- Xcode 27.3 or newer: `xcrun xctrace show r.trace --track 'Time Profiler' --calltree 'Profile' --format markdown`, and `xcrun xctrace triage r.trace --style hangs`. Older: `xctrace export` gives XML.
+
+## Android
+
+- Use a real device and a release build marked `profileable`.
+- `simpleperf record`, then `simpleperf report --sort dso,symbol`.
+- Perfetto: `trace_processor query trace.pftrace "SELECT ..."`.
+- Startup and scrolling: Macrobenchmark writes `*-benchmarkData.json`.
+
+## Databases
+
+- PostgreSQL: `EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)`; add `IO` from version 19. It runs the statement, so wrap writes in `BEGIN` and `ROLLBACK`. Most expensive overall: `SELECT query, calls, total_exec_time, rows FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20`.
+- MySQL: `EXPLAIN ANALYZE`, and `SELECT * FROM sys.statement_analysis LIMIT 20`.
+- SQLite: `EXPLAIN QUERY PLAN`, and `.timer on` in the shell.
+- Test with production-like row counts and fresh statistics. On small tables the planner picks other plans.
+- A query that is fast but runs a thousand times is found by counting queries per request, not by reading plans.
+
+## Whole system
+
+- Windows, as administrator: `wpr -start CPU -filemode`, run the work, `wpr -stop t.etl`, then `xperf -i t.etl -o out.txt -a profile -detail`. `xperf` comes with the Windows Performance Toolkit.
+- Linux: `perf` needs `perf_event_paranoid` of 1 or lower for some uses. `profile -F 99 -f -p PID 30` from BCC writes collapsed stacks for `hot.py`.
+- CPU at rest: let the program settle, then read its CPU time twice, 10 seconds apart. An app that waits for input should use almost none. A game that redraws every frame will use some by design.
+
+## Builds and CI
+
+A build is a program: find the slowest step and the critical path before you change flags. Time a clean build, a build with nothing changed and a build after a one-line change apart; developers mostly wait for the last.
+
+- Cargo: `cargo build --timings` writes HTML with the data in `const UNIT_DATA = [...]`; extract and sort it by duration.
+- Clang: `-ftime-trace`, then `ClangBuildAnalyzer --all DIR c.bin` and `ClangBuildAnalyzer --analyze c.bin`.
+- TypeScript: `tsc --extendedDiagnostics`, then `--generateTrace DIR`.
+- MSBuild: `-bl` writes a binary log. Gradle: `--profile` writes a report. `--scan` uploads data to an outside service, so ask first.
+- Tests: the runner's slowest-tests option, such as `pytest --durations=20`. Look for sleeps, repeated setup and work that could run in parallel.
+- GitHub Actions: `gh run view ID --json jobs` for several runs, since a single run varies a lot.
